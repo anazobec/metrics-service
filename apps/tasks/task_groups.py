@@ -360,6 +360,14 @@ DASHBOARD_COLLECTION_GROUP = TaskGroup(
             "description": "Reconcile Controller model names for existing dashboard JobData rows",
         },
         {
+            "task_id": "repair_dashboard_template_metadata_links",
+            "function": "repair_dashboard_template_metadata_links",
+            "cron": None,  # No schedule, run once after install/upgrade
+            "args": {},
+            "enabled": True,
+            "description": "One-time fix of JobData linked to the TemplateMetadata of another template with the same name",
+        },
+        {
             "task_id": "update_dashboard_job_definition",
             "function": "update_dashboard_job_definition",
             "cron": None,  # No schedule, run once after install/upgrade

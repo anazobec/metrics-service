@@ -249,15 +249,28 @@ def test_lookup_by_id_not_found():
 
 @pytest.mark.unit
 @pytest.mark.django_db
-def test_lookup_or_create_by_name_found_positive_id():
-    """Found record with positive ID is returned unchanged."""
+def test_lookup_or_create_by_name_positive_id_of_other_template_not_reused():
+    """A same-named record with another positive template ID is left alone and a new one is created."""
     from apps.dashboard_reports.models import TemplateMetadata
 
     TemplateMetadata.objects.filter(template_name="existing-pos").delete()
-    TemplateMetadata.objects.create(template_name="existing-pos", template_id=500)
+    existing = TemplateMetadata.objects.create(template_name="existing-pos", template_id=500)
     result = TemplateMetadata._lookup_or_create_by_name("existing-pos", awx_id=600)
-    # Real AWX ID present; no promotion needed since template_id is already positive
-    assert result.template_name == "existing-pos"
+    assert result.pk != existing.pk
+    assert result.template_id == 600
+    existing.refresh_from_db()
+    assert existing.template_id == 500
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+def test_lookup_or_create_by_name_without_id_matches_positive_id_by_name():
+    """Without a Controller ID the name is the only key, so a positive-ID record is returned."""
+    from apps.dashboard_reports.models import TemplateMetadata
+
+    TemplateMetadata.objects.filter(template_name="existing-pos").delete()
+    existing = TemplateMetadata.objects.create(template_name="existing-pos", template_id=500)
+    assert TemplateMetadata._lookup_or_create_by_name("existing-pos", awx_id=None).pk == existing.pk
 
 
 @pytest.mark.unit
@@ -301,6 +314,35 @@ def test_lookup_or_create_by_name_multiple_returns_highest():
     assert result.template_id == 20
 
 
+@pytest.mark.unit
+@pytest.mark.django_db
+def test_lookup_or_create_by_name_multiple_placeholders_with_id_promotes_one():
+    """With a real ID and several same-named placeholders, one is promoted instead of staying negative."""
+    from apps.dashboard_reports.models import TemplateMetadata
+
+    name = "dup-placeholder-tmpl"
+    TemplateMetadata.objects.filter(template_name=name).delete()
+    TemplateMetadata.objects.create(template_name=name, template_id=-10)
+    TemplateMetadata.objects.create(template_name=name, template_id=-11)
+    result = TemplateMetadata._lookup_or_create_by_name(name, awx_id=300)
+    assert result.template_id == 300
+    assert TemplateMetadata.objects.filter(template_id=300).count() == 1
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+def test_lookup_or_create_by_name_multiple_ignores_other_real_ids_with_id():
+    """With a real ID, same-named rows of other real templates are not candidates in the multiple-match branch."""
+    from apps.dashboard_reports.models import TemplateMetadata
+
+    name = "dup-real-tmpl"
+    TemplateMetadata.objects.filter(template_name=name).delete()
+    TemplateMetadata.objects.create(template_name=name, template_id=10)
+    TemplateMetadata.objects.create(template_name=name, template_id=20)
+    result = TemplateMetadata._lookup_or_create_by_name(name, awx_id=30)
+    assert result.template_id == 30
+
+
 # ---------------------------------------------------------------------------
 # TemplateMetadata._create_with_race_handling
 # ---------------------------------------------------------------------------
@@ -329,12 +371,31 @@ def test_create_with_race_handling_integrity_error():
 
     name = "race-condition-tmpl"
     TemplateMetadata.objects.filter(template_name=name).delete()
-    existing = TemplateMetadata.objects.create(template_name=name, template_id=444)
+    existing = TemplateMetadata.objects.create(template_name=name, template_id=555)
 
     with patch.object(TemplateMetadata.objects, "create", side_effect=IntegrityError("unique violation")):
         result = TemplateMetadata._create_with_race_handling(name, awx_id=555)
 
     assert result.pk == existing.pk
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+def test_create_with_race_handling_ignores_same_name_row_of_other_template():
+    """The fallback does not return a same-named row that belongs to a different template ID."""
+    from django.db import IntegrityError
+
+    from apps.dashboard_reports.models import TemplateMetadata
+
+    name = "race-other-id-tmpl"
+    TemplateMetadata.objects.filter(template_name=name).delete()
+    TemplateMetadata.objects.create(template_name=name, template_id=444)
+
+    with (
+        patch.object(TemplateMetadata.objects, "create", side_effect=IntegrityError("unique violation")),
+        pytest.raises(IntegrityError),
+    ):
+        TemplateMetadata._create_with_race_handling(name, awx_id=555)
 
 
 @pytest.mark.unit

@@ -7,8 +7,9 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.db import models
 
-from apps.dashboard_reports.models import JobData
+from apps.dashboard_reports.models import JobData, TemplateMetadata
 from apps.dashboard_reports.tasks import (
     _MISSING,
     DEFAULT_RETENTION_DAYS,
@@ -1611,3 +1612,81 @@ class TestBackfillDashboardJobTypes:
         assert result["status"] == "error"
         assert "batch_size" in result["error"]
         mock_connection.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+class TestRepairDashboardTemplateMetadataLinks:
+    def _job(self, job_id: int, template_id: int | None, metadata: TemplateMetadata | None) -> JobData:
+        """Create a minimal dashboard job row linked to ``metadata``."""
+        return JobData.objects.create(
+            job_id=job_id,
+            template_name="Deploy",
+            template_id=template_id,
+            template_metadata=metadata,
+            elapsed=1,
+        )
+
+    def test_relinks_jobs_to_the_metadata_of_their_own_template(self):
+        """Jobs linked to another template's metadata move to their own; correct links stay as they are."""
+        from apps.dashboard_reports.tasks import repair_dashboard_template_metadata_links
+
+        shared = TemplateMetadata.objects.create(template_id=100, template_name="Deploy")
+        self._job(1, 100, shared)
+        self._job(2, 200, shared)
+        self._job(3, 300, shared)
+        self._job(4, None, shared)
+
+        result = repair_dashboard_template_metadata_links()
+
+        assert result["status"] == "success"
+        assert result["updated_records"] == 2
+        links = {
+            job.job_id: job.template_metadata.template_id for job in JobData.objects.select_related("template_metadata")
+        }
+        assert links == {1: 100, 2: 200, 3: 300, 4: 100}
+        assert TemplateMetadata.objects.get(template_id=100).pk == shared.pk
+
+    def test_second_run_changes_nothing(self):
+        from apps.dashboard_reports.tasks import repair_dashboard_template_metadata_links
+
+        shared = TemplateMetadata.objects.create(template_id=100, template_name="Deploy")
+        self._job(1, 200, shared)
+        repair_dashboard_template_metadata_links()
+
+        result = repair_dashboard_template_metadata_links()
+
+        assert result["status"] == "success"
+        assert result["updated_records"] == 0
+        assert TemplateMetadata.objects.count() == 2
+
+    def test_synthetic_metadata_links_are_left_alone(self):
+        from apps.dashboard_reports.tasks import repair_dashboard_template_metadata_links
+
+        placeholder = TemplateMetadata.objects.create(template_id=-1, template_name="Deploy")
+        self._job(1, 100, placeholder)
+
+        result = repair_dashboard_template_metadata_links()
+
+        assert result["updated_records"] == 0
+        assert JobData.objects.get(job_id=1).template_metadata_id == placeholder.pk
+
+    def test_processes_rows_in_batches(self):
+        from apps.dashboard_reports.tasks import repair_dashboard_template_metadata_links
+
+        shared = TemplateMetadata.objects.create(template_id=100, template_name="Deploy")
+        for job_id in range(1, 6):
+            self._job(job_id, 200 + job_id, shared)
+
+        result = repair_dashboard_template_metadata_links(batch_size=2)
+
+        assert result["updated_records"] == 5
+        assert not JobData.objects.exclude(template_id=models.F("template_metadata__template_id")).exists()
+
+    def test_invalid_batch_size_returns_error(self):
+        from apps.dashboard_reports.tasks import repair_dashboard_template_metadata_links
+
+        result = repair_dashboard_template_metadata_links(batch_size=0)
+
+        assert result["status"] == "error"
+        assert "batch_size" in result["error"]

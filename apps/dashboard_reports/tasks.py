@@ -22,7 +22,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Case, CharField, QuerySet, Value, When
+from django.db.models import Case, CharField, F, QuerySet, Value, When
 from metrics_utility.library.collectors.controller import unified_jobs_dashboard
 from metrics_utility.library.collectors.dashboard.queries import get_job_host_summaries_for_ids_query
 
@@ -676,6 +676,58 @@ def backfill_dashboard_job_types(**kwargs: Any) -> dict[str, Any]:
             cache_hit_rate=None,
         )
         return create_task_result("error", error=msg)
+
+
+def repair_dashboard_template_metadata_links(**kwargs: Any) -> dict[str, Any]:
+    """One-time fix of JobData rows linked to the TemplateMetadata of a different Controller template.
+
+    Before the fix, same-named templates shared one TemplateMetadata row, so a job could point at the metadata
+    of another template. Each such row (a real metadata template ID that differs from the job's own
+    ``template_id``) is re-linked to the metadata of its own template, which is created when missing.
+    Rows are processed in batches that each commit independently and fixed rows no longer match, so a rerun
+    changes nothing. Costs and time savings already stored on a shared row cannot be split back out: a
+    created row starts with the default estimates. Needs no Controller connection.
+    """
+    task_name = "repair_dashboard_template_metadata_links"
+    updated_records = 0
+    try:
+        ignore_database_override(task_name, kwargs)
+        batch_size = _backfill_batch_size(DEFAULT_BACKFILL_BATCH_SIZE, kwargs)
+        mislinked = JobData.objects.filter(template_id__isnull=False, template_metadata__template_id__gt=0).exclude(
+            template_id=F("template_metadata__template_id")
+        )
+        last_pk = 0
+        while True:
+            batch = list(
+                mislinked.filter(pk__gt=last_pk)
+                .order_by("pk")
+                .values("pk", "template_id", "template_name", "elapsed")[:batch_size]
+            )
+            if not batch:
+                break
+            last_pk = batch[-1]["pk"]
+            rows_by_template: dict[int, list[dict]] = {}
+            for row in batch:
+                rows_by_template.setdefault(row["template_id"], []).append(row)
+            for template_id, rows in rows_by_template.items():
+                metadata = TemplateMetadata.get_by_awx_id_or_name(
+                    name=rows[0]["template_name"], awx_id=template_id, elapsed=rows[0]["elapsed"]
+                )
+                updated_records += JobData.objects.filter(pk__in=[row["pk"] for row in rows]).update(
+                    template_metadata=metadata
+                )
+            log_task_execution(
+                task_name=task_name,
+                operation="processing",
+                details=f"Re-linked {updated_records} JobData rows (cursor pk: {last_pk})",
+            )
+    except Exception as e:
+        logger.exception("%s: failed", task_name)
+        msg = f"Repairing template metadata links failed: {e}"
+        log_task_execution(task_name=task_name, operation="failed", details=msg)
+        return create_task_result("error", error=msg)
+    log_task_execution(task_name=task_name, operation="completed", details=f"Re-linked {updated_records} JobData rows")
+    return create_task_result("success", data={"task_type": task_name, "updated_records": updated_records})
 
 
 def update_dashboard_job_definition(**kwargs: Any) -> dict[str, Any]:
