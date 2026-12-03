@@ -293,11 +293,37 @@ class TestTemplateMetadata:
         result = TemplateMetadata.get_by_awx_id_or_name(name="AWXTemplate", awx_id=7)
         assert result.pk == obj.pk
 
-    def test_awx_id_and_name_both_provided_name_exists(self):
-        obj = TemplateMetadata.objects.create(template_id=8, template_name="NameTemplate")
-        result = TemplateMetadata.get_by_awx_id_or_name(name="NameTemplate", awx_id=999)
-        assert result.pk == obj.pk
-        assert result.template_id == 8
+    def test_same_name_different_template_id_gets_its_own_row(self):
+        """A same-named row that belongs to another Controller template is not reused."""
+        existing = TemplateMetadata.objects.create(template_id=100, template_name="Deploy")
+        result = TemplateMetadata.get_by_awx_id_or_name(name="Deploy", awx_id=200)
+        assert result.pk != existing.pk
+        assert result.template_id == 200
+        assert result.template_name == "Deploy"
+        assert TemplateMetadata.objects.filter(template_name="Deploy").count() == 2
+
+    def test_same_name_same_template_id_reuses_row(self):
+        existing = TemplateMetadata.objects.create(template_id=100, template_name="Deploy")
+        result = TemplateMetadata.get_by_awx_id_or_name(name="Deploy", awx_id=100)
+        assert result.pk == existing.pk
+        assert TemplateMetadata.objects.filter(template_name="Deploy").count() == 1
+
+    def test_synthetic_id_is_promoted_once_and_other_templates_get_new_rows(self):
+        """A negative placeholder is promoted to the first real ID; a second same-named template is separate."""
+        placeholder = TemplateMetadata.objects.create(template_id=-1, template_name="Deploy")
+        first = TemplateMetadata.get_by_awx_id_or_name(name="Deploy", awx_id=100)
+        second = TemplateMetadata.get_by_awx_id_or_name(name="Deploy", awx_id=200)
+        assert first.pk == placeholder.pk
+        assert first.template_id == 100
+        assert second.pk != placeholder.pk
+        assert second.template_id == 200
+
+    def test_renamed_template_keeps_its_row_and_new_row_uses_the_given_name(self):
+        """Lookup by ID wins over the name, so a renamed template keeps its row; the name is only used on create."""
+        existing = TemplateMetadata.objects.create(template_id=100, template_name="Old name")
+        assert TemplateMetadata.get_by_awx_id_or_name(name="New name", awx_id=100).pk == existing.pk
+        created = TemplateMetadata.get_by_awx_id_or_name(name="New name", awx_id=200)
+        assert (created.template_id, created.template_name) == (200, "New name")
 
     def test_elapsed_sets_manual_time_estimate(self):
         result = TemplateMetadata.get_by_awx_id_or_name(

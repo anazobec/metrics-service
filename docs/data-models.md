@@ -168,6 +168,12 @@ Singleton ROI settings (`pk=1`): monthly subscription cost, engineer hourly rate
 
 Estimated run duration per AWX job template for cost calculations.
 
+One row per Controller template (`template_id`, unique). A job is linked by its own `unified_job_template_id`.
+Name matching is only a fallback: with a template ID, only a synthetic (negative) placeholder row of the same
+name is reused and promoted to the real ID, so same-named templates never share a row. The name used when a
+row is created is the historical `main_unifiedjob.name` of the job, the same on the hourly sync, the initial
+backfill and the update task. An existing row is found by ID and is not renamed.
+
 ## Dynamic Settings (`apps/dynamic_settings/models.py`)
 
 ### Setting

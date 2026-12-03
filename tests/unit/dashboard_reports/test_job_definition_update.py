@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from apps.dashboard_reports.filters import get_job_type_filter
 from apps.dashboard_reports.job_definition import prepare_dashboard_records, select_dashboard_jobs
-from apps.dashboard_reports.models import DashboardTelemetry, JobData
+from apps.dashboard_reports.models import DashboardTelemetry, JobData, TemplateMetadata
 from apps.dashboard_reports.tasks import (
     _store_dashboard_page,
     _sync_jobs_atomically,
@@ -53,6 +53,15 @@ def _page(*rows):
     )
 
 
+def _page_with(*rows):
+    """Build a page of successful jobs from dicts of column overrides (each needs an ``id``)."""
+    page = _page(*[(row["id"], "successful", "manual") for row in rows])
+    for index, row in enumerate(rows):
+        for column, value in row.items():
+            page.loc[index, column] = value
+    return page
+
+
 @pytest.fixture(autouse=True)
 def no_host_summaries():
     """The Controller host summary and connection are not part of these tests."""
@@ -67,6 +76,50 @@ def no_host_summaries():
 @pytest.mark.django_db
 class TestStoreDashboardPage:
     """_store_dashboard_page is the single store path shared by the backfill and the update task."""
+
+    @pytest.mark.parametrize("second_model", ["job", "workflowjob"])
+    def test_same_name_templates_get_their_own_template_metadata(self, second_model):
+        """Same-named jobs of different Controller templates are not linked to the same TemplateMetadata."""
+        page = _page_with(
+            {
+                "id": 1,
+                "model": "projectupdate",
+                "launch_type": "sync",
+                "unified_job_template_id": 100,
+                "name": "Deploy",
+            },
+            {"id": 2, "model": second_model, "unified_job_template_id": 200, "name": "Deploy"},
+        )
+
+        stats = _store_dashboard_page(MagicMock(), page, "test_task")
+
+        assert stats.failed == []
+        linked = {
+            job.job_id: job.template_metadata.template_id for job in JobData.objects.select_related("template_metadata")
+        }
+        assert linked == {1: 100, 2: 200}
+        assert sorted(TemplateMetadata.objects.values_list("template_id", flat=True)) == [100, 200]
+
+    def test_same_name_templates_of_the_same_model_get_their_own_template_metadata(self):
+        page = _page_with(
+            {"id": 1, "unified_job_template_id": 100, "name": "Deploy"},
+            {"id": 2, "unified_job_template_id": 200, "name": "Deploy"},
+        )
+
+        _store_dashboard_page(MagicMock(), page, "test_task")
+
+        linked = dict(JobData.objects.values_list("job_id", "template_metadata__template_id"))
+        assert linked == {1: 100, 2: 200}
+
+    def test_same_name_jobs_of_the_same_template_share_template_metadata(self):
+        page = _page_with(
+            {"id": 1, "unified_job_template_id": 100, "name": "Deploy"},
+            {"id": 2, "unified_job_template_id": 100, "name": "Deploy"},
+        )
+
+        _store_dashboard_page(MagicMock(), page, "test_task")
+
+        assert TemplateMetadata.objects.filter(template_name="Deploy").count() == 1
 
     def test_stores_all_launch_types_and_terminal_statuses_only(self):
         """Sync and workflow jobs are stored with launch_type; non-terminal jobs are skipped."""
