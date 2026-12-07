@@ -289,6 +289,60 @@ def test_lookup_or_create_by_name_promotes_negative_id():
 
 @pytest.mark.unit
 @pytest.mark.django_db
+def test_lookup_or_create_by_name_placeholder_already_promoted_by_other_writer():
+    """A placeholder promoted by another writer after our read is not overwritten."""
+    from django.db.models import QuerySet
+
+    from apps.dashboard_reports.models import TemplateMetadata
+
+    placeholder = TemplateMetadata.objects.create(template_name="race-tmpl", template_id=-5)
+    stale = TemplateMetadata.objects.get(pk=placeholder.pk)
+    TemplateMetadata.objects.filter(pk=placeholder.pk).update(template_id=100)  # writer A promotes first
+
+    real_get = QuerySet.get
+    calls = []
+
+    def stale_first_get(self, *args, **kwargs):
+        calls.append(1)
+        return stale if len(calls) == 1 else real_get(self, *args, **kwargs)
+
+    with patch.object(QuerySet, "get", stale_first_get):
+        result = TemplateMetadata._lookup_or_create_by_name("race-tmpl", awx_id=200)
+
+    assert result.pk != placeholder.pk
+    assert result.template_id == 200
+    placeholder.refresh_from_db()
+    assert placeholder.template_id == 100
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+def test_lookup_or_create_by_name_placeholder_promoted_to_own_id_by_other_writer():
+    """The other writer promoted the placeholder to our own ID: that row is looked up, not duplicated."""
+    from django.db.models import QuerySet
+
+    from apps.dashboard_reports.models import TemplateMetadata
+
+    placeholder = TemplateMetadata.objects.create(template_name="own-id-tmpl", template_id=-5)
+    stale = TemplateMetadata.objects.get(pk=placeholder.pk)
+    TemplateMetadata.objects.filter(pk=placeholder.pk).update(template_id=200)
+
+    real_get = QuerySet.get
+    calls = []
+
+    def stale_first_get(self, *args, **kwargs):
+        calls.append(1)
+        return stale if len(calls) == 1 else real_get(self, *args, **kwargs)
+
+    with patch.object(QuerySet, "get", stale_first_get):
+        result = TemplateMetadata._lookup_or_create_by_name("own-id-tmpl", awx_id=200)
+
+    assert result.pk == placeholder.pk
+    assert TemplateMetadata.objects.filter(template_name="own-id-tmpl").count() == 1
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
 def test_lookup_or_create_by_name_creates_new():
     """Record not found by name → new one is created."""
     from apps.dashboard_reports.models import TemplateMetadata
@@ -504,6 +558,24 @@ def test_apply_time_estimate_defaults_capped_at_maximum():
     # 60,000,001 seconds × 2 / 60 >> 1,000,000 minutes
     TemplateMetadata._apply_time_estimate_defaults(tm, elapsed=decimal.Decimal("3600000001"))
     assert tm.time_taken_manually_execute_minutes == 1_000_000
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+def test_get_by_awx_id_or_name_does_not_overwrite_concurrently_set_estimate():
+    """An estimate set after the row was read is kept, not overwritten by the default."""
+    from apps.dashboard_reports.models import TemplateMetadata
+
+    tm = TemplateMetadata.objects.create(template_name="defaults-race", template_id=8893)
+    stale = TemplateMetadata.objects.get(pk=tm.pk)
+    TemplateMetadata.objects.filter(pk=tm.pk).update(time_taken_create_automation_minutes=77)
+
+    with patch.object(TemplateMetadata, "_lookup_by_id", return_value=stale):
+        result = TemplateMetadata.get_by_awx_id_or_name("defaults-race", awx_id=8893)
+
+    assert result.time_taken_create_automation_minutes == 77
+    tm.refresh_from_db()
+    assert tm.time_taken_create_automation_minutes == 77
 
 
 # ---------------------------------------------------------------------------

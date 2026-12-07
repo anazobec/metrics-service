@@ -174,6 +174,17 @@ name is reused and promoted to the real ID, so same-named templates never share 
 row is created is the historical `main_unifiedjob.name` of the job, the same on the hourly sync, the initial
 backfill and the update task. An existing row is found by ID and is not renamed.
 
+Concurrent writers (hourly sync, update task, repair task) are safe because every write is either a conditional
+update or saves only the fields it changed.
+Promotion only changes a row while its `template_id` is still negative, so a writer that loses the race uses
+the row of its own template ID and never overwrites another template's ID. Default time estimates are only set
+while the field is NULL, so they never overwrite a value set through the API. The per-record `PUT`/`PATCH` on
+`template_metadata/{id}/` saves only the submitted estimate fields (`save(update_fields=...)`), so it cannot write a
+stale `template_id` or estimate back over a concurrent sync. The other write paths in
+`apps/dashboard_reports/` (the bulk `partial_update_all`, a single `UPDATE`; `update_or_create` on `JobData` and
+`SubscriptionCost`; the label and host summary syncs; the organization name backfill) are safe: they run under a row
+lock or are already conditional.
+
 ## Dynamic Settings (`apps/dynamic_settings/models.py`)
 
 ### Setting

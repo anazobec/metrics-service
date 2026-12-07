@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from django.db import close_old_connections
+from django.db.models import QuerySet
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -177,3 +178,33 @@ def test_concurrent_template_metadata_creation_recovers_winner():
 
     assert instances[0].pk == instances[1].pk
     assert TemplateMetadata.objects.filter(template_id=awx_id).count() == 1
+
+
+@pytest.mark.integration
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_placeholder_promotion_keeps_each_template_id():
+    """Two same-named templates promoting one placeholder at once each end up with their own row."""
+    name = "Concurrent Placeholder"
+    TemplateMetadata.objects.filter(template_name=name).delete()
+    TemplateMetadata.objects.create(template_name=name, template_id=-901002)
+    update_barrier = Barrier(2)
+    real_update = QuerySet.update
+
+    def synchronized_update(self, **kwargs):
+        if "template_id" in kwargs:
+            # Both writers have read the placeholder; now they race the promotion UPDATE.
+            update_barrier.wait(timeout=10)
+        return real_update(self, **kwargs)
+
+    def store_job_template(awx_id: int) -> int:
+        close_old_connections()
+        try:
+            return TemplateMetadata.get_by_awx_id_or_name(name, awx_id=awx_id).template_id
+        finally:
+            close_old_connections()
+
+    with patch.object(QuerySet, "update", synchronized_update), ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(store_job_template, [100, 200]))
+
+    assert sorted(results) == [100, 200]
+    assert set(TemplateMetadata.objects.filter(template_name=name).values_list("template_id", flat=True)) == {100, 200}

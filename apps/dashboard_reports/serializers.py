@@ -436,6 +436,13 @@ class TemplateMetadataSerializer(serializers.ModelSerializer):
             "time_taken_create_automation_minutes",
         ]
 
+    def update(self, instance: TemplateMetadata, validated_data: dict[str, Any]) -> TemplateMetadata:
+        """Write only the submitted estimates, never columns that a sync may have changed meanwhile."""
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save(update_fields=[*validated_data, "modified"])
+        return instance
+
 
 class TemplateMetadataBulkUpdateSerializer(TemplateMetadataSerializer):
     """Serializer for bulk template metadata updates; unlike the per-record one, null values are rejected."""

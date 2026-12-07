@@ -21,6 +21,7 @@ from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import IntegrityError, models, transaction
 from django.db.models import Case, Exists, F, Lookup, OuterRef, Q, Sum, When
+from django.utils import timezone
 from metrics_utility.library.collectors.dashboard import AWXJobType
 
 from apps.dashboard_reports.job_definition import dashboard_visibility_filter, is_nan, parse_uuid
@@ -370,9 +371,12 @@ class TemplateMetadata(CommonModel):
         """
         instance = cls._lookup_by_id(awx_id) or cls._lookup_or_create_by_name(name, awx_id)
 
-        update_fields = cls._apply_time_estimate_defaults(instance, elapsed)
-        if update_fields:
-            instance.save(update_fields=update_fields)
+        for field in cls._apply_time_estimate_defaults(instance, elapsed):
+            # Conditional update: never overwrite an estimate a user set since the row was read.
+            if not cls.objects.filter(pk=instance.pk, **{f"{field}__isnull": True}).update(
+                **{field: getattr(instance, field)}, modified=timezone.now()
+            ):
+                instance.refresh_from_db(fields=[field])
 
         return instance
 
@@ -416,8 +420,13 @@ class TemplateMetadata(CommonModel):
             try:
                 # Savepoint: a unique violation must not abort the outer transaction.
                 with transaction.atomic():
+                    # Conditional update: only a row that is still a placeholder may be promoted.
+                    if not cls.objects.filter(pk=instance.pk, template_id__lt=0).update(
+                        template_id=awx_id, modified=timezone.now()
+                    ):
+                        # Another writer promoted this placeholder first; use the row of our own ID.
+                        return cls._lookup_by_id(awx_id) or cls._create_with_race_handling(name, awx_id)
                     instance.template_id = awx_id
-                    instance.save(update_fields=["template_id"])
             except IntegrityError:
                 # A concurrent transaction already created the row for this Controller template.
                 return cls.objects.get(template_id=awx_id)
@@ -456,7 +465,7 @@ class TemplateMetadata(CommonModel):
     def _apply_time_estimate_defaults(cls, instance: "TemplateMetadata", elapsed: decimal.Decimal | None) -> list[str]:
         """
         Set default time estimates on instance if they are not already present.
-        Returns the list of field names that were changed (for use with save(update_fields=...)).
+        Returns the names of the fields that were set, so the caller can write each one with a conditional update.
         """
         update_fields = []
         if elapsed is not None and instance.time_taken_manually_execute_minutes is None:

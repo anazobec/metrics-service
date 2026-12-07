@@ -2,12 +2,14 @@ import datetime
 
 import pytest
 
+from apps.dashboard_reports.models import TemplateMetadata
 from apps.dashboard_reports.serializers import (
     ChartDataItemSerializer,
     FilterOptionWithIdSerializer,
     ReportChartSerializer,
     ReportDetailSerializer,
     ReportSerializer,
+    TemplateMetadataSerializer,
     TopProjectSerializer,
     TopUserSerializer,
 )
@@ -401,3 +403,22 @@ class TestReportDetailSerializer:
         assert data["top_projects"] == []
         assert data["job_chart"]["items"] == []
         assert data["host_chart"]["items"] == []
+
+
+@pytest.mark.unit
+@pytest.mark.django_db
+def test_template_metadata_serializer_update_keeps_concurrent_promotion():
+    """A per-record update saves only the submitted fields, so a promotion made after the read survives."""
+    placeholder = TemplateMetadata.objects.create(template_name="patch-tmpl", template_id=-5)
+    stale = TemplateMetadata.objects.get(pk=placeholder.pk)
+    modified_before = stale.modified
+    TemplateMetadata.objects.filter(pk=placeholder.pk).update(template_id=100)
+
+    serializer = TemplateMetadataSerializer(stale, data={"time_taken_manually_execute_minutes": 7}, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+
+    placeholder.refresh_from_db()
+    assert placeholder.template_id == 100
+    assert placeholder.time_taken_manually_execute_minutes == 7
+    assert placeholder.modified > modified_before
