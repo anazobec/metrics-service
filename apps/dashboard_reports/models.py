@@ -376,25 +376,40 @@ class TemplateMetadata(CommonModel):
 
     @classmethod
     def _lookup_or_create_by_name(cls, name: str, awx_id: int | None) -> "TemplateMetadata":
-        """Return the TemplateMetadata row matching ``name``, creating one if needed."""
+        """
+        Return the TemplateMetadata row matching ``name``, creating one if needed.
+
+        With a Controller template ``awx_id`` only rows with a synthetic (negative) placeholder ID are
+        candidates: a row with another real template ID belongs to a different template that happens to
+        share the name. Without an ``awx_id`` the name is the only key.
+        """
+        candidates = cls.objects.filter(template_name=name)
+        if awx_id is not None:
+            candidates = candidates.filter(template_id__lt=0)
         try:
-            instance = cls.objects.get(template_name=name)
-            # If the record was created with a synthetic negative placeholder ID and we
-            # now have the real AWX ID, promote it so later ID-based lookups work correctly.
-            if awx_id is not None and instance.template_id < 0:
-                instance.template_id = awx_id
-                instance.save(update_fields=["template_id"])
-            return instance
+            instance = candidates.get()
         except cls.DoesNotExist:
             return cls._create_with_race_handling(name, awx_id)
         except cls.MultipleObjectsReturned:
-            # template_name is not unique; pick the best candidate — prefer records with a
-            # real (positive) AWX ID so that subsequent ID-based lookups will match.
+            # template_name is not unique. Without an awx_id prefer a real (positive) ID so that later
+            # ID-based lookups match; with one, every candidate is a placeholder and any of them will do.
             logger.warning(
                 f"Multiple TemplateMetadata records found for name '{name}'; "
                 "selecting the one with the highest template_id."
             )
-            return cls.objects.filter(template_name=name).order_by("-template_id").first()
+            instance = candidates.order_by("-template_id").first()
+        # If the record was created with a synthetic negative placeholder ID and we
+        # now have the real AWX ID, promote it so later ID-based lookups work correctly.
+        if awx_id is not None:
+            try:
+                # Savepoint: a unique violation must not abort the outer transaction.
+                with transaction.atomic():
+                    instance.template_id = awx_id
+                    instance.save(update_fields=["template_id"])
+            except IntegrityError:
+                # A concurrent transaction already created the row for this Controller template.
+                return cls.objects.get(template_id=awx_id)
+        return instance
 
     @classmethod
     def _create_with_race_handling(cls, name: str, awx_id: int | None) -> "TemplateMetadata":
@@ -415,7 +430,12 @@ class TemplateMetadata(CommonModel):
             # A concurrent transaction created the same record between our get() and
             # create() calls. Fetch whichever row won the race.
             logger.warning(f"Race condition creating TemplateMetadata for '{name}'; fetching existing record.")
-            instance = cls.objects.filter(template_name=name).order_by("-template_id").first()
+            if awx_id is not None:
+                # template_id is unique: the row that won the race is the one for this Controller template
+                instance = cls.objects.filter(template_id=awx_id).first()
+            else:
+                # no Controller ID: the name is the only key
+                instance = cls.objects.filter(template_name=name).order_by("-template_id").first()
             if instance is None:
                 raise
             return instance

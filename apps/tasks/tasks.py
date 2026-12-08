@@ -20,6 +20,7 @@ from ..dashboard_reports.reconcile import daily_reconcile_dashboard_data
 
 # Dashboard reports tasks
 from ..dashboard_reports.tasks import (
+    DEFAULT_BACKFILL_BATCH_SIZE,
     JOB_TYPE_BACKFILL_BATCH_SIZE,
     ORG_NAME_BACKFILL_BATCH_SIZE,
     backfill_dashboard_job_types,
@@ -29,6 +30,7 @@ from ..dashboard_reports.tasks import (
     collect_dashboard_reports_data,
     collect_dashboard_reports_initial_data,
     configured_batch_size_or_default,
+    repair_dashboard_template_metadata_links,
     sync_dashboard_host_summaries,
     sync_dashboard_job_records,
     sync_dashboard_on_demand,
@@ -77,6 +79,7 @@ TASK_FUNCTIONS = {
     "collect_dashboard_reports_initial_data": collect_dashboard_reports_initial_data,
     "backfill_dashboard_organization_names": backfill_dashboard_organization_names,
     "backfill_dashboard_job_types": backfill_dashboard_job_types,
+    "repair_dashboard_template_metadata_links": repair_dashboard_template_metadata_links,
     "update_dashboard_job_definition": update_dashboard_job_definition,
     "cleanup_dashboard_reports_old_data": cleanup_dashboard_reports_old_data,
     "cleanup_dashboard_telemetry": cleanup_dashboard_telemetry,
@@ -99,6 +102,7 @@ TASK_LOCKS = {
     "collect_dashboard_reports_initial_data",
     "backfill_dashboard_organization_names",
     "backfill_dashboard_job_types",
+    "repair_dashboard_template_metadata_links",
     "update_dashboard_job_definition",
     "cleanup_dashboard_reports_old_data",
     "cleanup_dashboard_telemetry",
@@ -536,6 +540,20 @@ TASK_METADATA = {
             {"name": _SMALLER_BATCHES, "data": {"batch_size": 500}},
         ],
     },
+    "repair_dashboard_template_metadata_links": {
+        "queue": "dashboard",
+        "category": _DASHBOARD_REPORTS_CATEGORY,
+        "description": "One-time fix: re-link JobData rows to the TemplateMetadata of their own Controller template where same-named templates had been merged",
+        "parameters": {
+            "batch_size": {
+                "type": "integer",
+                "default": DEFAULT_BACKFILL_BATCH_SIZE,
+                "description": "Number of JobData rows re-linked per batch",
+                "min": 1,
+            },
+        },
+        "examples": [{"name": "Default", "data": {}}, {"name": _SMALLER_BATCHES, "data": {"batch_size": 1000}}],
+    },
     "update_dashboard_job_definition": {
         "queue": "dashboard",
         "category": _DASHBOARD_REPORTS_CATEGORY,
@@ -728,6 +746,7 @@ __all__ = [
     "collect_dashboard_reports_initial_data",
     "backfill_dashboard_organization_names",
     "backfill_dashboard_job_types",
+    "repair_dashboard_template_metadata_links",
     "update_dashboard_job_definition",
     "cleanup_dashboard_reports_old_data",
     "cleanup_dashboard_telemetry",

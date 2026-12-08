@@ -157,6 +157,25 @@ One-time task (`cron=None`, run once after deploying the `launch_type` migration
 - Missing Controller models are resolved before storing, exactly like the hourly hook.
 - Idempotent: a second run reports `updated=0` and `added=0`. If jobs failed, rerun it.
 
+### Repair task: `repair_dashboard_template_metadata_links`
+
+One-time task (`cron=None`, run once after install/upgrade) for jobs stored while same-named templates shared
+one `TemplateMetadata` row:
+
+- Finds `JobData` rows whose `template_id` differs from the real (positive) `template_id` of their
+  `TemplateMetadata`, and re-links them to the metadata of their own template (created when missing, named
+  after the historical name of the newest affected job of that template in the batch). Rows linked to a
+  synthetic (negative) placeholder are left alone.
+- Needs no Controller connection; batches (`batch_size` kwarg) commit independently.
+- Relation to `update_dashboard_job_definition`: the update task already re-links every job it re-reads from
+  the Controller (`create_or_update_from_awx` always recomputes `template_metadata`), so the repair is only
+  needed where the update task already ran, and for jobs no longer in the Controller. The order does not
+  matter; both are idempotent.
+- Returns `updated_records` (re-linked jobs) and `created_metadata` (new `TemplateMetadata` rows). Costs and time
+  estimates already stored on a shared row are not split back out: created rows start with the default
+  estimates, so re-enter costs and time savings for those templates. Idempotent: a second run reports
+  `updated_records=0` and `created_metadata=0`.
+
 ### Collection status API
 
 `apps/dashboard_reports/viewsets/collection_status.py` exposes:
