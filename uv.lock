@@ -792,7 +792,7 @@ requires-dist = [
     { name = "factory-boy", marker = "extra == 'test'", specifier = ">=3.3" },
     { name = "gunicorn", specifier = ">=23.0" },
     { name = "ldap-filter", marker = "extra == 'ldap'", specifier = ">=1.0.1" },
-    { name = "metrics-utility", specifier = ">=0.8.20261118" },
+    { name = "metrics-utility", specifier = ">=0.8.20261206" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.1" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=7.4" },
     { name = "pytest-asyncio", marker = "extra == 'test'", specifier = ">=1.4.0" },
@@ -828,7 +828,7 @@ dev = [
 
 [[package]]
 name = "metrics-utility"
-version = "0.8.20261118"
+version = "0.8.20261206"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -843,9 +843,9 @@ dependencies = [
     { name = "requests" },
     { name = "setuptools" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/79/6b/d81dcbfe1910b7785f2824dd91a3a9b2539afc4e51b0b85dd89ef599a8bd/metrics_utility-0.8.20261118.tar.gz", hash = "sha256:f6a15cce5da57652eb8247acb22100bc9ed4de71c6153593410b1e4d495983e5", size = 1231035, upload-time = "2026-11-18T13:21:17.334Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b4/06/320da40e17403a491076bd2d1e5c0b24658ad339fbac8c95fc8db0b5bd5f/metrics_utility-0.8.20261206.tar.gz", hash = "sha256:0d4dea44cee1579f965db32316adc89f8ed69529ca1ac4b30a6cfc63c8ecd046", size = 1269535, upload-time = "2026-12-06T02:16:12.423Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/49/57/1fc29becf0bbb48eb77906920bcf1fc11b91ef1fa9f6a3b1163daea8734c/metrics_utility-0.8.20261118-py3-none-any.whl", hash = "sha256:85ac2c7ebe1873278269e45c2756294d6cae8ab1e78b18394597d437ec4f020a", size = 639519, upload-time = "2026-11-18T13:21:15.749Z" },
+    { url = "https://files.pythonhosted.org/packages/38/f7/4813cc2a232038633e5916176e67dfdbba94c989cb760646724e13933882/metrics_utility-0.8.20261206-py3-none-any.whl", hash = "sha256:bb31f5588906abbf181f051309f4a8c08717a6e162d4c000210f6edeb50a42f0", size = 682576, upload-time = "2026-12-06T02:16:10.678Z" },
 ]
 
 [[package]]

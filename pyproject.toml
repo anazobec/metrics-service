@@ -35,7 +35,7 @@ dependencies = [
     "django-prometheus>=2.5.0",
     "dynaconf>=3.1.0",
     "gunicorn>=23.0",
-    "metrics-utility>=0.8.20261118",
+    "metrics-utility>=0.8.20261206",
     "psycopg[binary]>=3.1", # Binary wheel; use [c] only if C build tools available
     "whitenoise>=6.6",
 ]

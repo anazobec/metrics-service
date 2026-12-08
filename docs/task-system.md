@@ -125,7 +125,7 @@ flowchart TB
 | `SYSTEM_TASKS_GROUP` | none | always on | `cleanup_old_tasks`, `hello_world`, `sync_resources_from_gateway` |
 | `METRICS_COLLECTION_GROUP` | `METRICS_COLLECTION` | `true` | All collectors, `daily_metrics_rollup`, `cleanup_metrics_data` |
 | `ANONYMIZATION_GROUP` | `ANONYMIZED_DATA_COLLECTION` | `true` | `daily_anonymize_and_prepare` |
-| `DASHBOARD_COLLECTION_GROUP` | `DASHBOARD_COLLECTION` | `true` | `collect_dashboard_reports_initial_data`, dashboard cleanup |
+| `DASHBOARD_COLLECTION_GROUP` | `DASHBOARD_COLLECTION` | `true` | `collect_dashboard_reports_initial_data`, `daily_reconcile_dashboard_data`, dashboard cleanup |
 | `INDIRECT_NODE_COLLECTION_GROUP` | `INDIRECT_NODE_COLLECTION` | `true` | `collect_daily_metrics` (indirect nodes) |
 
 `init-system-tasks` registers **all** individually-enabled tasks regardless of

@@ -10,7 +10,7 @@ import logging
 from importlib import util as importlib_util
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.db import models, transaction
 
@@ -22,6 +22,9 @@ from .utils import (
     run_with_lock,
     update_task_status,
 )
+
+if TYPE_CHECKING:
+    from .models import Task
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +198,22 @@ def _pin_collection_window(task) -> None:
         Task.objects.filter(id=task.id).update(task_data=data)
 
 
+_PINNED_DAY_FUNCTIONS = {"daily_reconcile_dashboard_data"}
+
+
+def _pin_day(task: "Task") -> None:
+    """Store ``date`` (previous UTC day) on the first attempt so retries after midnight check the same day."""
+    if task.function_name not in _PINNED_DAY_FUNCTIONS or (task.task_data or {}).get("date"):
+        return
+    from apps.dashboard_reports.reconcile import previous_utc_day  # circular import
+
+    from .models import Task
+
+    data = {**(task.task_data or {}), "date": previous_utc_day().isoformat()}
+    task.task_data = data
+    Task.objects.filter(id=task.id).update(task_data=data)
+
+
 def execute_claimed(task, execution):
     """Execute a task that has already been atomically claimed, handling retries and status updates."""
     # Import TASK_FUNCTIONS here to avoid circular import
@@ -212,6 +231,7 @@ def execute_claimed(task, execution):
     # Execute the actual task function, with advisory lock if required
     # Forwarding execution_id the task can link collections back to TaskExecution
     _pin_collection_window(task)
+    _pin_day(task)
     task_function = TASK_FUNCTIONS[task.function_name]
     locked = task.function_name in TASK_LOCKS
     result = execute_function(task, execution, task_function, locked)

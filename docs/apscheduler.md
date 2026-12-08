@@ -134,6 +134,7 @@ time-window keys so retries collect the originally intended window:
 | `collect_hourly_metrics` | `hour_timestamp` | previous full hour |
 | `collect_snapshot_metrics` | `collection_timestamp` | yesterday 23:00 |
 | `collect_daily_metrics` | `hour_timestamp` | today 00:00 |
+| `daily_reconcile_dashboard_data` | `date` | previous UTC day |
 
 Keys are only set when absent, so manually created tasks with explicit timestamps
 are unchanged.
@@ -142,6 +143,9 @@ One-shot `collect_dashboard_reports_initial_data` and `update_dashboard_job_defi
 executor (`_pin_collection_window()` in `execute_claimed`) stores `since` and `until` in the task's `task_data`
 on the first attempt, so every retry of that Task row resolves the same retention window, even across
 UTC midnight or a Controller retention change.
+
+A manual `daily_reconcile_dashboard_data` run without `date` gets the previous UTC day stored the same
+way (`_pin_day()` in `execute_claimed`).
 
 ## Periodic Sync Pipeline
 

@@ -41,8 +41,10 @@ flowchart TB
 |-------|-----------|------|
 | Backfill | One-shot system task | First enable / fresh install |
 | Ongoing | Post-collect hooks on hourly metrics collectors | Every hour after backfill |
+| Reconciliation | `daily_reconcile_dashboard_data` system task | Daily at 03:00, previous UTC day |
 
-There is **no scheduled cron** for ongoing incremental dashboard collection.
+There is **no scheduled cron** for ongoing incremental dashboard collection; the daily
+reconciliation only checks and repairs a fixed past day.
 `collect_dashboard_reports_data` is **deprecated** (manual/API invocation only).
 
 ## Feature Enablement Setting
@@ -250,6 +252,115 @@ It is in `TASK_FUNCTIONS` only (not in `task_groups.py`).
 - Any failure stops the run and returns `status: error` with the failing window; the result
   includes `date_range`, `job_count`, `host_summary_job_count` and `synced_until` (end of the last
   fully synced window; pass it as `since` to resume). Progress is logged after each window.
+
+## Phase 3: Daily Reconciliation
+
+`daily_reconcile_dashboard_data` (`apps/dashboard_reports/reconcile.py`) repairs what the hourly
+hooks missed: a skipped hour, failed sync tasks, host summaries skipped by the XX:05–XX:10 race,
+missing labels. It does not change the hook schedule.
+
+### Schedule and window
+
+| Task | Cron | Group |
+|------|------|-------|
+| `daily_reconcile_dashboard_data` | `0 3 * * *` | `DASHBOARD_COLLECTION` |
+
+Each run checks one UTC day (`00:00`–`24:00`), by default the previous one. The day is stored in
+`task_data.date` (at dispatch, or on the first attempt of a manual run), so retries check the same
+day. Another day can be checked by passing `date`.
+
+Retries: `max_attempts = 6`, `retry_delay_seconds = 1800` (30 min, 1 h, 2 h, 4 h, 8 h; about
+15.5 h in total).
+
+Hook tasks for the last hour of the day are created at about 00:05–00:10 UTC. A run before
+01:00 UTC is therefore skipped and retried. With the cron in the host's local time this only
+happens around UTC+3, where 03:00 is 00:00 UTC.
+
+### Completeness check
+
+Same jobs as the hooks store (see [Job definition](#job-definition)): all unified job types,
+including sync and workflow jobs, status `successful` or `failed`, by `finished`.
+
+```mermaid
+flowchart TB
+    Agg["Controller: COUNT + SHA-256 of sorted IDs per finish minute"]
+    Local["JobData: same aggregate"]
+    Cmp{"Every minute equal?"}
+    Ids["Mismatched minutes only:\njob IDs + minutes on both sides"]
+    Repair["Missing jobs: unified_jobs_dashboard(job_ids)\n→ upsert by job_id"]
+    Extra["Extra local jobs: reported only"]
+    HS["Host summary count per job"]
+    HSRepair["Differing jobs re-synced\nvia sync_dashboard_host_summaries"]
+    Labels["Label count per job"]
+    LabelRepair["Differing jobs re-synced\nfrom the Controller"]
+    Agg --> Cmp
+    Local --> Cmp
+    Cmp -- yes --> HS
+    Cmp -- no --> Ids --> Repair --> HS
+    Ids --> Extra
+    HS --> HSRepair
+    HS --> Labels --> LabelRepair
+```
+
+1. **Jobs.** `get_job_minute_aggregate_query` returns the job count and the SHA-256 of the sorted
+   job IDs per finish minute (`job_ids_digest`); the same is computed on `JobData`. If all minutes
+   match, nothing is written. The digest also catches a missing and an extra job in the same
+   minute. `sha256()` is used because `md5()` is not available in FIPS mode.
+2. **Mismatched minutes.** Job IDs of both sides are compared for those minutes only. Missing jobs
+   (not stored, or stored with `finished` in another minute) are fetched by ID and stored through
+   `_store_dashboard_page`, 500 per batch. If a job in a batch fails, the batch is stored again
+   without it. Jobs stored locally but not on the Controller for that day are reported, not
+   deleted. Other changes to a stored job (a different `finished` within the same minute, other
+   fields) are not detected.
+3. **Host summaries.** Count per job, Controller vs `JobHostSummary`. Jobs that differ get all
+   summaries re-synced through `sync_dashboard_host_summaries`.
+4. **Labels.** Count per job, Controller vs `JobLabel`. Jobs that differ get their labels re-synced,
+   including removal of duplicate rows.
+
+Steps 3 and 4 only compare jobs that have rows on the Controller, and only by count: a job with the
+same number of rows but different ones is not detected.
+
+### Safety
+
+- Advisory lock per day: a second run of the same day ends as `skipped` and is not retried.
+- If any `sync_dashboard_jobs_<day>T…` or `sync_dashboard_host_summaries_<day>T…` task is still
+  `pending`, `running`, or `failed` with retries left, the run ends as `skipped` and is retried.
+- `DASHBOARD_COLLECTION` is checked at run time (also for manual runs).
+- All writes are upserts, so reruns are safe; a second run of a repaired day finds nothing.
+
+### Result and monitoring
+
+The task result (`TaskExecution.result_data`) contains:
+
+| Field | Meaning |
+|-------|---------|
+| `reconcile_status` | `completed`, `skipped` or `failed` |
+| `day` | UTC day checked |
+| `skip_reason` | Why the run was skipped, else `null` |
+| `controller_job_count` / `local_job_count` | Jobs of the day before repair |
+| `mismatched_minutes` | Minutes whose count or digest differed |
+| `missing_jobs` / `repaired_jobs` | Jobs to repair, and jobs stored |
+| `failed_job_count` / `failed_jobs` | Jobs that could not be stored (count, first 100 IDs) |
+| `extra_local_job_count` / `extra_local_jobs` | Jobs stored locally but not on the Controller (count, first 100 IDs) |
+| `mismatched_host_summary_jobs` / `repaired_host_summary_jobs` / `failed_host_summary_jobs` | Jobs whose host summaries differed, were re-synced, or failed |
+| `mismatched_label_jobs` / `repaired_label_jobs` / `failed_label_jobs` | Jobs whose labels differed, were re-synced, or failed |
+
+Each run also writes a `DashboardTelemetry` row: `success` is false for a failed run, and
+`number_of_records_processed` is repaired jobs plus jobs with repaired host summaries or labels.
+Skipped runs are not distinguished there (`success = true`, 0 records); use the task result.
+
+The host summary and label numbers do not always add up: a job that differs but is not stored
+(its repair in step 2 failed) is counted as mismatched, but neither repaired nor failed there.
+
+### Recovery
+
+- `failed`, and `skipped` because hooks of the day are still running or may not exist yet (before
+  01:00 UTC), are retried automatically for the same day.
+- After the retries, or for a skipped day, run it manually:
+  `POST /api/v1/tasks/schedule_immediate/` with `"function_name": "daily_reconcile_dashboard_data"`
+  and `"task_data": {"date": "YYYY-MM-DD"}` (before the current UTC day).
+- Longer ranges: `sync_dashboard_on_demand` (up to 7 days) or `update_dashboard_job_definition`
+  (retention window).
 
 ### Deprecated incremental task
 

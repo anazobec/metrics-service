@@ -368,6 +368,18 @@ DASHBOARD_COLLECTION_GROUP = TaskGroup(
             "description": "One-time update of existing dashboard JobData to the unified job definition (launch_type, missing jobs)",
         },
         {
+            "task_id": "daily_reconcile_dashboard_data",
+            "function": "daily_reconcile_dashboard_data",
+            "cron": "0 3 * * *",  # Daily at 3:00 AM
+            "args": {
+                # Retries after 30m, 1h, 2h, 4h, 8h
+                "retry_delay_seconds": 1800,
+            },
+            "max_attempts": 6,
+            "enabled": True,
+            "description": "Check the previous UTC day of dashboard data against the Controller and repair gaps",
+        },
+        {
             "task_id": "cleanup_dashboard_reports_old_data",
             "function": "cleanup_dashboard_reports_old_data",
             "cron": "30 5 * * *",  # Daily at 5:30 AM

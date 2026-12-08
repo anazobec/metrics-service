@@ -16,6 +16,7 @@ import logging
 # Note: Hourly and snapshot collectors handle all collector types via collector_type parameter
 # Import system tasks
 from ..analytics.tasks import collect_analytics_on_demand
+from ..dashboard_reports.reconcile import daily_reconcile_dashboard_data
 
 # Dashboard reports tasks
 from ..dashboard_reports.tasks import (
@@ -82,6 +83,7 @@ TASK_FUNCTIONS = {
     "sync_dashboard_job_records": sync_dashboard_job_records,
     "sync_dashboard_host_summaries": sync_dashboard_host_summaries,
     "sync_dashboard_on_demand": sync_dashboard_on_demand,
+    "daily_reconcile_dashboard_data": daily_reconcile_dashboard_data,
 }
 
 # Tasks that require a PostgreSQL advisory lock during scheduled execution.
@@ -643,6 +645,21 @@ TASK_METADATA = {
                 "name": "Backfill a specific range",
                 "data": {"since": _EXAMPLE_TIMESTAMP_WITH_OFFSET, "until": "2024-01-02T00:00:00+00:00"},
             },
+        ],
+    },
+    "daily_reconcile_dashboard_data": {
+        "queue": "dashboard",
+        "category": _DASHBOARD_REPORTS_CATEGORY,
+        "description": "Check one UTC day of dashboard data against the Controller and repair missing jobs, host summaries and labels",
+        "parameters": {
+            "date": {
+                "type": "string",
+                "description": "UTC day to reconcile (YYYY-MM-DD), before the current UTC day. Defaults to the previous UTC day.",
+            },
+        },
+        "examples": [
+            {"name": "Previous UTC day", "data": {}},
+            {"name": "Re-check a specific day", "data": {"date": "2024-01-01"}},
         ],
     },
     "cleanup_dashboard_reports_old_data": {

@@ -54,6 +54,11 @@ def _inject_dispatch_timestamps(function_name: str, task_data: dict) -> dict:
         now = timezone.now()
         task_data["hour_timestamp"] = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
 
+    elif function_name == "daily_reconcile_dashboard_data" and "date" not in task_data:
+        from apps.dashboard_reports.reconcile import previous_utc_day  # circular import
+
+        task_data["date"] = previous_utc_day(timezone.now()).isoformat()
+
     return task_data
 
 

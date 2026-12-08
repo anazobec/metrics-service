@@ -151,6 +151,8 @@ class _PageStats:
     added: int = 0
     updated: int = 0
     failed: list[int] = field(default_factory=list)
+    # Jobs that raised; empty when the page failed before any job was written (e.g. model lookup)
+    raised: list[int] = field(default_factory=list)
 
 
 def _store_dashboard_page(db_connection, page, task_name: str) -> _PageStats:
@@ -185,7 +187,7 @@ def _store_dashboard_page(db_connection, page, task_name: str) -> _PageStats:
     if raised:
         # The whole page was rolled back, so none of its jobs is stored.
         logger.warning("Rolled back a page of %s jobs; jobs that raised: %s", len(jobs), raised)
-        return _PageStats(failed=[job["id"] for job in jobs])
+        return _PageStats(failed=[job["id"] for job in jobs], raised=raised)
 
     return _PageStats(
         processed=len(jobs),
