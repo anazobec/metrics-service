@@ -298,8 +298,8 @@ bash tools/generate-openapi.sh
 ```
 
 This will write/update:
-- `tools/openapi-schema/metrics-service.yaml`
-- `tools/openapi-schema/metrics-service.json`
+- `tools/openapi-schema/openapi.yaml`
+- `tools/openapi-schema/openapi.json`
 
 Commit these files along with any API changes.
 

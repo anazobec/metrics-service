@@ -1,0 +1,19 @@
+---
+# Companion workflow: posts changelog fragment results as PR comments.
+# Uses workflow_run trigger (fork-safe pattern).
+# Jira: AAP-97533
+name: "API: Changelog Fragment Comment"
+
+on:
+  workflow_run:
+    workflows: ["API: Changelog Fragment Enforcement"]
+    types:
+      - completed
+
+permissions:
+  pull-requests: write
+  actions: read
+
+jobs:
+  comment:
+    uses: ansible/actions/.github/workflows/openapi-post-changelog-comment.yml@37fd7d4883cf21e4ccb8a5aa00b4e97f86130e7a
