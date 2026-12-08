@@ -590,7 +590,7 @@
                 "x-ai-description": "Retrieve single analytic"
             }
         },
-        "/api/v1/analytics/{collector}/": {
+        "/api/v1/analytics/{collector}": {
             "get": {
                 "operationId": "analytics_retrieve_2",
                 "description": "The linked collector row endpoints return paginated collection envelopes. Each row contains:\n\n- `id`: unique stored collection row identifier.\n- `collector`: public `group.function` collector name.\n- `source`: originating platform component, normally `local`.\n- `cluster_id`: Controller installation UUID (`INSTALL_UUID`), or null if unavailable.\n- `since`: inclusive start bound passed to the collector, or null for an open bound or snapshot.\n- `until`: exclusive end bound passed to the collector, or null for an open bound or snapshot.\n- `started_at`: timestamp when collection started.\n- `finished_at`: timestamp when collection finished.\n- `payload`: raw JSON output from the collector before rollup preparation. Its schema is selected\n  by `collector`; the discovery response and OpenAPI components identify every enabled collector's\n  fields and types.\n",
@@ -664,7 +664,81 @@
                 "x-ai-description": "Retrieve single analytic"
             }
         },
-        "/api/v1/analytics/{collector}/collect/": {
+        "/api/v1/analytics/{collector}/": {
+            "get": {
+                "operationId": "analytics_retrieve_3",
+                "description": "The linked collector row endpoints return paginated collection envelopes. Each row contains:\n\n- `id`: unique stored collection row identifier.\n- `collector`: public `group.function` collector name.\n- `source`: originating platform component, normally `local`.\n- `cluster_id`: Controller installation UUID (`INSTALL_UUID`), or null if unavailable.\n- `since`: inclusive start bound passed to the collector, or null for an open bound or snapshot.\n- `until`: exclusive end bound passed to the collector, or null for an open bound or snapshot.\n- `started_at`: timestamp when collection started.\n- `finished_at`: timestamp when collection finished.\n- `payload`: raw JSON output from the collector before rollup preparation. Its schema is selected\n  by `collector`; the discovery response and OpenAPI components identify every enabled collector's\n  fields and types.\n",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "collector",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A page number within the paginated result set."
+                    },
+                    {
+                        "in": "query",
+                        "name": "page_size",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "Number of results to return per page."
+                    },
+                    {
+                        "in": "query",
+                        "name": "since",
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "description": "Return rows whose collection window overlaps this inclusive bound."
+                    },
+                    {
+                        "in": "query",
+                        "name": "until",
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "description": "Return rows whose collection window overlaps this exclusive bound."
+                    }
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    },
+                    {
+                        "basicAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PaginatedAnalyticsPayloadList"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "x-ai-description": "Retrieve single analytic"
+            }
+        },
+        "/api/v1/analytics/{collector}/collect": {
             "post": {
                 "operationId": "analytics_collect_create",
                 "description": "Create one task for the collector and resolved window, or reuse the task already covering that window. An identical repeat returns the same `task_id` with `disposition=reused` (202 while pending/running, 200 once completed); a failed or stale task is requeued (202, `requeued`). A different pending or running window for the same collector returns 409.",
@@ -675,6 +749,260 @@
                         "name": "collector",
                         "schema": {
                             "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AnalyticsCollectRequestRequest"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AnalyticsCollectRequestRequest"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AnalyticsCollectRequestRequest"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "cookieAuth": []
+                    },
+                    {
+                        "basicAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AnalyticsCollectResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AnalyticsCollectResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AnalyticsCollectConflict"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "x-ai-description": "Create new collect for an analytic"
+            }
+        },
+        "/api/v1/analytics/{collector}/collect/": {
+            "post": {
+                "operationId": "analytics_collect_create_2",
+                "description": "Create one task for the collector and resolved window, or reuse the task already covering that window. An identical repeat returns the same `task_id` with `disposition=reused` (202 while pending/running, 200 once completed); a failed or stale task is requeued (202, `requeued`). A different pending or running window for the same collector returns 409.",
+                "summary": "Trigger an on-demand collection.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "collector",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": true
+                    }
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AnalyticsCollectRequestRequest"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AnalyticsCollectRequestRequest"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AnalyticsCollectRequestRequest"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "cookieAuth": []
+                    },
+                    {
+                        "basicAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AnalyticsCollectResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AnalyticsCollectResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AnalyticsCollectConflict"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "x-ai-description": "Create new collect for an analytic"
+            }
+        },
+        "/api/v1/analytics/{group}/{collector}/": {
+            "get": {
+                "operationId": "analytics_retrieve_4",
+                "description": "The linked collector row endpoints return paginated collection envelopes. Each row contains:\n\n- `id`: unique stored collection row identifier.\n- `collector`: public `group.function` collector name.\n- `source`: originating platform component, normally `local`.\n- `cluster_id`: Controller installation UUID (`INSTALL_UUID`), or null if unavailable.\n- `since`: inclusive start bound passed to the collector, or null for an open bound or snapshot.\n- `until`: exclusive end bound passed to the collector, or null for an open bound or snapshot.\n- `started_at`: timestamp when collection started.\n- `finished_at`: timestamp when collection finished.\n- `payload`: raw JSON output from the collector before rollup preparation. Its schema is selected\n  by `collector`; the discovery response and OpenAPI components identify every enabled collector's\n  fields and types.\n",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "collector",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[^./]+$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "group",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[^./]+$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "A page number within the paginated result set."
+                    },
+                    {
+                        "in": "query",
+                        "name": "page_size",
+                        "schema": {
+                            "type": "integer"
+                        },
+                        "description": "Number of results to return per page."
+                    },
+                    {
+                        "in": "query",
+                        "name": "since",
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "description": "Return rows whose collection window overlaps this inclusive bound."
+                    },
+                    {
+                        "in": "query",
+                        "name": "until",
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "description": "Return rows whose collection window overlaps this exclusive bound."
+                    }
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "security": [
+                    {
+                        "cookieAuth": []
+                    },
+                    {
+                        "basicAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PaginatedAnalyticsPayloadList"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "x-ai-description": "Retrieve single analytic"
+            }
+        },
+        "/api/v1/analytics/{group}/{collector}/collect/": {
+            "post": {
+                "operationId": "analytics_collect_create_3",
+                "description": "Create one task for the collector and resolved window, or reuse the task already covering that window. An identical repeat returns the same `task_id` with `disposition=reused` (202 while pending/running, 200 once completed); a failed or stale task is requeued (202, `requeued`). A different pending or running window for the same collector returns 409.",
+                "summary": "Trigger an on-demand collection.",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "collector",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[^./]+$"
+                        },
+                        "required": true
+                    },
+                    {
+                        "in": "path",
+                        "name": "group",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[^./]+$"
                         },
                         "required": true
                     }

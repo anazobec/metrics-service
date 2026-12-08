@@ -97,6 +97,40 @@ def test_root_browsable_response_links_collector_urls(authenticated_client):
     assert "collect_url" in response.text
 
 
+@pytest.mark.parametrize(
+    "path",
+    (
+        f"{ROOT}{CONFIG}/",
+        f"{ROOT}{CONFIG}",
+        f"{ROOT}controller/config/",
+        f"{ROOT}controller/config",
+    ),
+)
+def test_rows_accept_dotted_and_slash_separated_collector_urls(authenticated_client, path):
+    _row(CONFIG, None, None, {"v": 1})
+
+    response = authenticated_client.get(path)
+
+    assert response.status_code == 200
+    assert response.json()["results"][0]["collector"] == CONFIG
+
+
+@pytest.mark.parametrize(
+    "path",
+    (
+        f"{ROOT}{CONFIG}/collect/",
+        f"{ROOT}{CONFIG}/collect",
+        f"{ROOT}controller/config/collect/",
+        f"{ROOT}controller/config/collect",
+    ),
+)
+def test_collect_accepts_dotted_and_slash_separated_collector_urls(authenticated_client, path):
+    response = authenticated_client.post(path, {}, format="json")
+
+    assert response.status_code == 202
+    assert response.json()["task_data"] == {"collector": CONFIG}
+
+
 def test_openapi_associates_every_enabled_collector_with_a_payload_schema():
     from drf_spectacular.generators import SchemaGenerator
 

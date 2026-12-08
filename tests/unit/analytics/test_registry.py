@@ -20,6 +20,12 @@ def test_public_name_is_group_dot_function():
 
 
 @pytest.mark.unit
+def test_collectors_do_not_collide_with_slash_separated_collect_routes():
+    """A ``<group>.collect`` name would collide with the slash-separated route."""
+    assert all(not entry.name.endswith(".collect") for entry in registry.COLLECTORS.values())
+
+
+@pytest.mark.unit
 def test_enabled_collectors_are_all_enabled():
     enabled = registry.enabled_collectors()
     assert enabled, "expected at least one enabled collector"
